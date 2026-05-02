@@ -8,7 +8,9 @@ plugins {
 android {
     namespace = "com.example.valeti_app"
     compileSdk = flutter.compileSdkVersion
-    ndkVersion = flutter.ndkVersion
+    // Pin NDK 27 so plugins (path_provider_android, share_plus, shared_preferences_android) agree.
+    // NDKs are backward compatible; this applies to all Android ABIs you build for this app.
+    ndkVersion = "27.0.12077973"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11

@@ -8,6 +8,21 @@ class PropertyController with ChangeNotifier {
   List<PropertyModel> _properties = [];
   List<PropertyModel> get properties => _properties;
 
+  List<String> _propertyForOptions = [];
+  List<String> get propertyForOptions => _propertyForOptions;
+
+  List<String> _categoryOptions = [];
+  List<String> get categoryOptions => _categoryOptions;
+
+  List<String> _bedroomOptions = [];
+  List<String> get bedroomOptions => _bedroomOptions;
+
+  List<String> _bathroomOptions = [];
+  List<String> get bathroomOptions => _bathroomOptions;
+
+  List<String> _areaOptions = [];
+  List<String> get areaOptions => _areaOptions;
+
   bool _isLoading = false;
   bool get isLoading => _isLoading;
 
@@ -26,6 +41,29 @@ class PropertyController with ChangeNotifier {
   int _totalProperties = 0;
   int get totalProperties => _totalProperties;
 
+  Future<void> loadFilters() async {
+    final response = await _service.fetchFilters();
+    if (response == null) return;
+
+    final data = (response['data'] as Map?)?.cast<String, dynamic>() ?? {};
+    final propertyFor = (data['propertyFor'] as List?) ?? [];
+    _propertyForOptions = propertyFor.map((e) => e.toString()).toList();
+
+    final categories = (data['category'] as List?) ?? [];
+    _categoryOptions = categories.map((e) => e.toString()).toList();
+
+    final bedrooms = (data['bedroom'] as List?) ?? [];
+    _bedroomOptions = bedrooms.map((e) => e.toString()).toList();
+
+    final bathrooms = (data['bathroom'] as List?) ?? [];
+    _bathroomOptions = bathrooms.map((e) => e.toString()).toList();
+
+    final areas = (data['area'] as List?) ?? [];
+    _areaOptions = areas.map((e) => e.toString()).toList();
+
+    notifyListeners();
+  }
+
   Future<void> loadProperties() async {
     _isLoading = true;
     _currentPage = 1;
@@ -35,14 +73,22 @@ class PropertyController with ChangeNotifier {
     final response = await _service.fetchProperties(page: _currentPage);
 
     if (response != null) {
-      final List<dynamic> propertyList = response['properties'] ?? [];
-      _properties = propertyList
-          .map((json) => PropertyModel.fromJson(json))
-          .toList();
-      // Sort properties by ID in descending order (newest first)
-      _properties.sort((a, b) => b.id.compareTo(a.id));
-      _totalPages = response['total_pages'] ?? 1;
-      _totalProperties = response['total_properties'] ?? 0;
+      final data = (response['data'] as Map?)?.cast<String, dynamic>() ?? {};
+      final List<dynamic> propertyList = (data['properties'] as List?) ?? [];
+      _properties =
+          propertyList.map((json) => PropertyModel.fromJson(json)).toList();
+
+      // Prefer backend timestamps when sorting (newest first)
+      _properties.sort((a, b) {
+        final ad = a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+        final bd = b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+        return bd.compareTo(ad);
+      });
+
+      final pagination =
+          (data['pagination'] as Map?)?.cast<String, dynamic>() ?? {};
+      _totalPages = (pagination['totalPages'] as num?)?.toInt() ?? 1;
+      _totalProperties = (pagination['totalItems'] as num?)?.toInt() ?? 0;
       _hasMoreData = _currentPage < _totalPages;
     }
 
@@ -60,14 +106,25 @@ class PropertyController with ChangeNotifier {
     final response = await _service.fetchProperties(page: nextPage);
 
     if (response != null) {
-      final List<dynamic> propertyList = response['properties'] ?? [];
+      final data = (response['data'] as Map?)?.cast<String, dynamic>() ?? {};
+      final List<dynamic> propertyList = (data['properties'] as List?) ?? [];
       final newProperties = propertyList
           .map((json) => PropertyModel.fromJson(json))
           .toList();
 
       _properties.addAll(newProperties);
-      // Sort all properties by ID in descending order (newest first)
-      _properties.sort((a, b) => b.id.compareTo(a.id));
+
+      _properties.sort((a, b) {
+        final ad = a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+        final bd = b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+        return bd.compareTo(ad);
+      });
+
+      final pagination =
+          (data['pagination'] as Map?)?.cast<String, dynamic>() ?? {};
+      _totalPages = (pagination['totalPages'] as num?)?.toInt() ?? _totalPages;
+      _totalProperties =
+          (pagination['totalItems'] as num?)?.toInt() ?? _totalProperties;
       _currentPage = nextPage;
       _hasMoreData = _currentPage < _totalPages;
     }

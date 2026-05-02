@@ -32,9 +32,11 @@ dependencies:
     sdk: flutter
 
   dio: ^5.4.0
+  http: ^1.2.2
   provider: ^6.0.5
   flutter_svg: ^2.0.10
   shimmer: ^3.0.0
+  shared_preferences: ^2.2.3
 
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
@@ -69,13 +71,20 @@ flutter:
   uses-material-design: true
 
   assets:
-    - assets/images/splash-img.jpg
-    - assets/images/valeti-logo.png
-    - assets/images/valeti-full-logo.png
-    - assets/svg/icon_17.svg
+    - assets/images/
+    - assets/svg/
 
   fonts:
-    - family: Manrope
+    # Concord W00 Regular — bundled TTF (Flutter cannot load fonts via CSS/web links).
+    # Source: https://www.onlinewebfonts.com/package/Concord — verify license for production.
+    # Same face registered at multiple weights so TextStyle(w500/w600/w700) stays on Concord.
+    - family: Concord
       fonts:
-        - asset: assets/fonts/Manrope-Regular.ttf
-        - asset: assets/fonts/Manrope-Bold.ttf
+        - asset: assets/fonts/ConcordW00Regular.ttf
+          weight: 400
+        - asset: assets/fonts/ConcordW00Regular.ttf
+          weight: 500
+        - asset: assets/fonts/ConcordW00Regular.ttf
+          weight: 600
+        - asset: assets/fonts/ConcordW00Regular.ttf
+          weight: 700

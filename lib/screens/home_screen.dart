@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
-import 'dart:ui';
 import 'package:shimmer/shimmer.dart';
 import 'package:valeti_app/config/theme.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:provider/provider.dart';
 import 'package:valeti_app/controllers/property_controller.dart';
+import 'package:valeti_app/models/property_model.dart';
 import 'package:valeti_app/utils/global_bottom_nav.dart';
 import 'package:valeti_app/screens/search_screen.dart';
+import 'package:valeti_app/widgets/property_listing_card.dart';
 import 'package:valeti_app/screens/property_details_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -14,31 +15,35 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen>
+    with SingleTickerProviderStateMixin {
   int _selectedIndex = 0;
   String? selectedLotSize; // Track selected lot size globally
+  String? selectedCategory; // Track selected category globally
 
-  // List of lot sizes
-  final List<String> lotSizes = [
-    '8m Lot',
-    '10m Lot',
-    '12m Lot',
-    '13m Lot',
-    '14m Lot',
-    '16m Lot',
-    '18m Lot',
-    '20m Lot',
-  ];
+  late final AnimationController _entrance;
+
+  /// `null` means "All". When set, only that category section is shown below.
+  String? _homeCategoryFilter;
 
   @override
   void initState() {
     super.initState();
+    _entrance = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1050),
+    )..forward();
     Future.microtask(
-      () => Provider.of<PropertyController>(
-        context,
-        listen: false,
-      ).loadProperties(),
+      () => Provider.of<PropertyController>(context, listen: false)
+        ..loadFilters()
+        ..loadProperties(),
     );
+  }
+
+  @override
+  void dispose() {
+    _entrance.dispose();
+    super.dispose();
   }
 
   @override
@@ -53,24 +58,40 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _onTabTapped(int index) {
+    if (index == _selectedIndex) return;
     setState(() => _selectedIndex = index);
-    // Handle navigation to different tabs
-    if (index == 1) {
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (context) => SearchScreen(
-            onBackPressed: () {
-              setState(() {
-                _selectedIndex = 0;
-              });
-            },
-          ),
-        ),
-      );
-    } else if (index == 2) {
-      Navigator.pushNamed(context, '/notifications');
+    final nav = Navigator.of(context);
+    switch (index) {
+      case 1:
+        nav.pushNamedAndRemoveUntil('/search', (route) => false);
+        break;
+      case 2:
+        nav.pushNamedAndRemoveUntil('/saved', (route) => false);
+        break;
+      case 3:
+        nav.pushNamedAndRemoveUntil('/notifications', (route) => false);
+        break;
+      default:
+        break;
     }
+  }
+
+  Widget _fadeSlide(int index, Widget child) {
+    return AnimatedBuilder(
+      animation: _entrance,
+      builder: (context, _) {
+        final delay = index * 0.08;
+        final t = ((_entrance.value - delay) / 0.42).clamp(0.0, 1.0);
+        final curved = Curves.easeOutCubic.transform(t);
+        return Opacity(
+          opacity: curved,
+          child: Transform.translate(
+            offset: Offset(0, 22 * (1 - curved)),
+            child: child,
+          ),
+        );
+      },
+    );
   }
 
   @override
@@ -79,9 +100,18 @@ class _HomeScreenState extends State<HomeScreen> {
     final orientation = MediaQuery.of(context).orientation;
     final isPortrait = orientation == Orientation.portrait;
     final controller = Provider.of<PropertyController>(context);
+    final lotSizes = controller.propertyForOptions;
     final featuredProperties = controller.properties
         .where((p) => p.featured)
         .toList();
+    final categories =
+        controller.properties
+            .map((p) => p.category.trim())
+            .where((c) => c.isNotEmpty)
+            .toSet()
+            .toList()
+          ..sort();
+    final pillLabels = <String>['All', ...categories];
 
     return Scaffold(
       backgroundColor: AppColors.secondaryColor,
@@ -94,84 +124,113 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Padding(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: size.width * 0.06,
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(8.0),
-                          child: Image.asset(
-                            'assets/images/valeti-full-logo.png',
-                            width: size.width * 0.4,
-                            height: isPortrait
-                                ? size.height * 0.12
-                                : size.height * 0.18,
-                            fit: BoxFit.contain,
-                          ),
-                        ),
-                        IconButton(
-                          onPressed: () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (context) => SearchScreen(
-                                  onBackPressed: () {
-                                    setState(() {
-                                      _selectedIndex = 0;
-                                    });
-                                  },
-                                ),
-                              ),
-                            );
-                          },
-                          icon: Icon(
-                            Icons.search,
-                            color: Theme.of(context).primaryColor,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  ClipPath(
-                    clipper: InverseCurveClipper(),
-                    child: Container(
-                      width: double.infinity,
-                      color: AppColors.primaryColor,
-                      padding: EdgeInsets.symmetric(
-                        horizontal: size.width * 0.06,
-                        vertical: isPortrait
-                            ? size.height * 0.08
-                            : size.height * 0.04,
+                  _fadeSlide(
+                    0,
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        size.width * 0.06,
+                        isPortrait ? size.height * 0.012 : size.height * 0.008,
+                        size.width * 0.06,
+                        0,
                       ),
                       child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            'Innovative Designs, Quality Construction',
-                            style: AppFonts.heading1,
-                            textAlign: TextAlign.center,
-                          ),
-                          SizedBox(
-                            height: isPortrait
-                                ? size.height * 0.025
-                                : size.height * 0.04,
-                          ),
-                          Container(
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(50.0),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.grey.withOpacity(0.01),
-                                  spreadRadius: 1,
-                                  blurRadius: 5,
+                          Padding(
+                            padding: EdgeInsets.only(
+                              bottom: isPortrait ? 16 : 12,
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Expanded(
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(8),
+                                    child: Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: Image.asset(
+                                        'assets/images/valeti-constructions-logo-black.png',
+                                        height: isPortrait ? 44 : 40,
+                                        width: isPortrait ? 160 : 200,
+                                        fit: BoxFit.contain,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                IconButton(
+                                  onPressed: () {
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (context) => SearchScreen(
+                                          onBackPressed: () {
+                                            setState(() {
+                                              _selectedIndex = 0;
+                                            });
+                                          },
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                  icon: Icon(
+                                    Icons.search,
+                                    color: Theme.of(context).primaryColor,
+                                  ),
+                                ),
+                                IconButton(
+                                  onPressed: () =>
+                                      Navigator.pushNamed(context, '/about'),
+                                  icon: Icon(
+                                    Icons.info_outline,
+                                    color: Theme.of(context).primaryColor,
+                                  ),
+                                  tooltip: 'About',
                                 ),
                               ],
                             ),
-                            child: GestureDetector(
+                          ),
+                          Text(
+                            'Hey there 👋',
+                            style: AppFonts.secondaryText.copyWith(
+                              fontSize: isPortrait ? 15 : 14,
+                            ),
+                          ),
+                          SizedBox(height: isPortrait ? 6 : 4),
+                          Text(
+                            'Welcome',
+                            style: AppFonts.heading2.copyWith(
+                              fontSize: isPortrait ? 30 : 26,
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: -0.5,
+                            ),
+                          ),
+                          SizedBox(height: isPortrait ? 20 : 16),
+                          _HomeCategoryPillsRow(
+                            labels: pillLabels,
+                            selectedCategory: _homeCategoryFilter,
+                            onSelect: (label) {
+                              setState(() {
+                                if (label == 'All') {
+                                  _homeCategoryFilter = null;
+                                } else {
+                                  _homeCategoryFilter = label;
+                                }
+                              });
+                            },
+                          ),
+                          SizedBox(height: isPortrait ? 18 : 14),
+                          Material(
+                            color: AppColors.whiteColor,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(999),
+                              side: const BorderSide(
+                                color: AppColors.borderColor,
+                              ),
+                            ),
+                            clipBehavior: Clip.antiAlias,
+                            elevation: 0,
+                            shadowColor: Colors.transparent,
+                            child: InkWell(
                               onTap: () {
                                 Navigator.push(
                                   context,
@@ -186,596 +245,270 @@ class _HomeScreenState extends State<HomeScreen> {
                                   ),
                                 );
                               },
-                              child: TextField(
-                                enabled:
-                                    false, // Disable text input to make it read-only
-                                decoration: InputDecoration(
-                                  icon: Padding(
-                                    padding: EdgeInsets.only(
-                                      left: size.width * 0.03,
-                                    ),
-                                    child: Icon(
+                              borderRadius: BorderRadius.circular(999),
+                              child: Padding(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: 18,
+                                  vertical: isPortrait ? 15 : 13,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(
                                       Icons.search,
-                                      color: AppColors.primaryColor,
+                                      size: 22,
+                                      color: AppColors.textColorSecondary,
                                     ),
-                                  ),
-                                  hintText: 'Search Floor Plans',
-                                  border: InputBorder.none,
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Text(
+                                        'Search floor plans',
+                                        style: AppFonts.bodyText.copyWith(
+                                          color: AppColors.textColorSecondary,
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                      ),
+                                    ),
+                                    Icon(
+                                      Icons.north_east,
+                                      size: 20,
+                                      color: AppColors.textColorPrimary,
+                                    ),
+                                  ],
                                 ),
                               ),
+                            ),
+                          ),
+                          SizedBox(height: isPortrait ? 10 : 8),
+                          SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              children: [
+                                TextButton(
+                                  onPressed: lotSizes.isEmpty
+                                      ? null
+                                      : () async {
+                                          final picked = await _pickFromList(
+                                            context: context,
+                                            title: 'Lot size',
+                                            options: lotSizes,
+                                            selected: selectedLotSize,
+                                          );
+                                          if (picked == null) return;
+                                          setState(
+                                            () => selectedLotSize = picked,
+                                          );
+                                          if (!context.mounted) return;
+                                          Navigator.push(
+                                            context,
+                                            MaterialPageRoute(
+                                              builder: (context) =>
+                                                  SearchScreen(
+                                                    initialLotSizeFilter:
+                                                        picked,
+                                                  ),
+                                            ),
+                                          );
+                                        },
+                                  child: Text(
+                                    selectedLotSize == null
+                                        ? 'Lot size'
+                                        : 'Lot: $selectedLotSize',
+                                    style: AppFonts.secondaryText.copyWith(
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ),
+                                Text('·', style: AppFonts.secondaryText),
+                                TextButton(
+                                  onPressed: categories.isEmpty
+                                      ? null
+                                      : () async {
+                                          final picked = await _pickFromList(
+                                            context: context,
+                                            title: 'Category',
+                                            options: categories,
+                                            selected: selectedCategory,
+                                          );
+                                          if (picked == null) return;
+                                          setState(
+                                            () => selectedCategory = picked,
+                                          );
+                                          if (!context.mounted) return;
+                                          Navigator.push(
+                                            context,
+                                            MaterialPageRoute(
+                                              builder: (context) =>
+                                                  SearchScreen(
+                                                    initialCategoryFilter:
+                                                        picked,
+                                                  ),
+                                            ),
+                                          );
+                                        },
+                                  child: Text(
+                                    selectedCategory == null
+                                        ? 'Category'
+                                        : selectedCategory!,
+                                    style: AppFonts.secondaryText.copyWith(
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ),
+                                Text('·', style: AppFonts.secondaryText),
+                                TextButton(
+                                  onPressed: () => Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (context) => const SearchScreen(
+                                        openFiltersOnStart: true,
+                                      ),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    'Beds & baths',
+                                    style: AppFonts.secondaryText.copyWith(
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ],
                       ),
                     ),
                   ),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Padding(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: size.width * 0.06,
-                          vertical: isPortrait
-                              ? size.height * 0.03
-                              : size.height * 0.02,
-                        ),
-                        child: SizedBox(
-                          height: isPortrait
-                              ? size.height * 0.13
-                              : size.height * 0.22,
-                          child: ListView.separated(
-                            scrollDirection: Axis.horizontal,
-                            itemBuilder: (context, index) => lotSizeCard(
-                              lotSizes[index],
-                              selectedLotSize == lotSizes[index],
-                              (size) {
-                                setState(() {
-                                  selectedLotSize = size;
-                                });
-                              },
+                  // Featured Plans — only when viewing all categories
+                  if (_homeCategoryFilter == null &&
+                      (controller.isLoading || featuredProperties.isNotEmpty))
+                    _fadeSlide(
+                      1,
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Padding(
+                            padding: EdgeInsets.symmetric(
+                              vertical: isPortrait
+                                  ? size.height * 0.026
+                                  : size.height * 0.018,
+                              horizontal: size.width * 0.06,
                             ),
-                            separatorBuilder: (context, _) =>
-                                SizedBox(width: size.width * 0.03),
-                            itemCount: lotSizes.length,
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  'Featured Plans',
+                                  style: AppFonts.heading2,
+                                ),
+                                GestureDetector(
+                                  onTap: () {
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (context) => SearchScreen(),
+                                      ),
+                                    );
+                                  },
+                                  child: Text(
+                                    'See All',
+                                    style: AppFonts.secondaryText,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  // Featured Plans Section
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Padding(
-                        padding: EdgeInsets.symmetric(
-                          vertical: isPortrait
-                              ? size.height * 0.03
-                              : size.height * 0.02,
-                          horizontal: size.width * 0.06,
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text('Featured Plans', style: AppFonts.heading2),
-                            GestureDetector(
-                              onTap: () {
-                                Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (context) => SearchScreen(
-                                      onBackPressed: () {
-                                        setState(() {
-                                          _selectedIndex = 0;
-                                        });
-                                      },
-                                      // No initial filter for featured plans
+                          SizedBox(
+                            height: isPortrait
+                                ? size.height * 0.38
+                                : size.height * 0.46,
+                            child: controller.isLoading
+                                ? SingleChildScrollView(
+                                    scrollDirection: Axis.horizontal,
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: size.width * 0.06,
                                     ),
-                                  ),
-                                );
-                              },
-                              child: Text(
-                                'See All',
-                                style: AppFonts.secondaryText,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      SizedBox(
-                        height: isPortrait
-                            ? size.height * 0.22
-                            : size.height * 0.35,
-                        child: controller.isLoading
-                            ? SingleChildScrollView(
-                                scrollDirection: Axis.horizontal,
-                                padding: EdgeInsets.symmetric(
-                                  horizontal: size.width * 0.06,
-                                ),
-                                child: Row(
-                                  children: List.generate(
-                                    isPortrait ? 5 : 7,
-                                    (index) => Padding(
-                                      padding: EdgeInsets.only(
-                                        right: size.width * 0.03,
-                                      ),
-                                      child: featureCardSkeleton(
-                                        width: size.width * 0.7,
-                                        height: isPortrait
-                                            ? size.height * 0.20
-                                            : size.height * 0.32,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              )
-                            : featuredProperties.isEmpty
-                            ? Center(
-                                child: Text(
-                                  'No Data Found',
-                                  style: AppFonts.secondaryText,
-                                ),
-                              )
-                            : SingleChildScrollView(
-                                scrollDirection: Axis.horizontal,
-                                padding: EdgeInsets.symmetric(
-                                  horizontal: size.width * 0.06,
-                                ),
-                                child: Row(
-                                  children: featuredProperties
-                                      .take(isPortrait ? 5 : 7)
-                                      .map(
-                                        (property) => Padding(
+                                    child: Row(
+                                      children: List.generate(
+                                        isPortrait ? 5 : 7,
+                                        (index) => Padding(
                                           padding: EdgeInsets.only(
-                                            right: size.width * 0.03,
+                                            right: size.width * 0.05,
                                           ),
-                                          child: GestureDetector(
-                                            onTap: () {
-                                              Navigator.push(
-                                                context,
-                                                MaterialPageRoute(
-                                                  builder: (context) =>
-                                                      PropertyDetailsScreen(
-                                                        property: property,
-                                                      ),
-                                                ),
-                                              );
-                                            },
-                                            child: featureCard(
-                                              imagePath: property.image,
-                                              title: property.title,
-                                              bedrooms: property.bedrooms,
-                                              bathrooms: property.bathrooms,
-                                              garages: property.garages,
-                                              width: size.width * 0.7,
-                                              height: isPortrait
-                                                  ? size.height * 0.20
-                                                  : size.height * 0.32,
-                                            ),
+                                          child: featureCardSkeleton(
+                                            width: size.width * 0.72,
+                                            height: isPortrait
+                                                ? size.height * 0.36
+                                                : size.height * 0.44,
                                           ),
                                         ),
-                                      )
-                                      .toList(),
-                                ),
-                              ),
-                      ),
-                    ],
-                  ),
-                  // 8 Meter Lot Section
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Padding(
-                        padding: EdgeInsets.symmetric(
-                          vertical: isPortrait
-                              ? size.height * 0.03
-                              : size.height * 0.02,
-                          horizontal: size.width * 0.06,
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text('8 Meter Lot', style: AppFonts.heading2),
-                            GestureDetector(
-                              onTap: () {
-                                Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (context) => SearchScreen(
-                                      onBackPressed: () {
-                                        setState(() {
-                                          _selectedIndex = 0;
-                                        });
-                                      },
-                                      initialLotSizeFilter: '8m Lot',
-                                    ),
-                                  ),
-                                );
-                              },
-                              child: Text(
-                                'See All',
-                                style: AppFonts.secondaryText,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      SizedBox(
-                        height: isPortrait
-                            ? size.height * 0.22
-                            : size.height * 0.35,
-                        child: controller.isLoading
-                            ? SingleChildScrollView(
-                                scrollDirection: Axis.horizontal,
-                                padding: EdgeInsets.symmetric(
-                                  horizontal: size.width * 0.06,
-                                ),
-                                child: Row(
-                                  children: List.generate(
-                                    isPortrait ? 3 : 5,
-                                    (index) => Padding(
-                                      padding: EdgeInsets.only(
-                                        right: size.width * 0.03,
                                       ),
-                                      child: featureCardSkeleton(
-                                        width: size.width * 0.7,
-                                        height: isPortrait
-                                            ? size.height * 0.20
-                                            : size.height * 0.32,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              )
-                            : controller.properties
-                                  .where(
-                                    (p) => p.propertyType.any(
-                                      (type) =>
-                                          type.toLowerCase().contains('8') ||
-                                          type.toLowerCase().contains(
-                                            '8 meter',
-                                          ),
                                     ),
                                   )
-                                  .isEmpty
-                            ? Center(
-                                child: Text(
-                                  'No Data Found',
-                                  style: AppFonts.secondaryText,
-                                ),
-                              )
-                            : SingleChildScrollView(
-                                scrollDirection: Axis.horizontal,
-                                padding: EdgeInsets.symmetric(
-                                  horizontal: size.width * 0.06,
-                                ),
-                                child: Row(
-                                  children: controller.properties
-                                      .where(
-                                        (p) => p.propertyType.any(
-                                          (type) =>
-                                              type.toLowerCase().contains(
-                                                '8',
-                                              ) ||
-                                              type.toLowerCase().contains(
-                                                '8 meter',
-                                              ),
-                                        ),
-                                      )
-                                      .take(isPortrait ? 5 : 7)
-                                      .map(
-                                        (property) => Padding(
-                                          padding: EdgeInsets.only(
-                                            right: size.width * 0.03,
-                                          ),
-                                          child: GestureDetector(
-                                            onTap: () {
-                                              Navigator.push(
-                                                context,
-                                                MaterialPageRoute(
-                                                  builder: (context) =>
-                                                      PropertyDetailsScreen(
-                                                        property: property,
-                                                      ),
-                                                ),
-                                              );
-                                            },
-                                            child: featureCard(
-                                              imagePath: property.image,
-                                              title: property.title,
-                                              bedrooms: property.bedrooms,
-                                              bathrooms: property.bathrooms,
-                                              garages: property.garages,
-                                              width: size.width * 0.7,
-                                              height: isPortrait
-                                                  ? size.height * 0.20
-                                                  : size.height * 0.32,
-                                            ),
-                                          ),
-                                        ),
-                                      )
-                                      .toList(),
-                                ),
-                              ),
-                      ),
-                    ],
-                  ),
-                  // 10 Meter Lot Section
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Padding(
-                        padding: EdgeInsets.symmetric(
-                          vertical: isPortrait
-                              ? size.height * 0.03
-                              : size.height * 0.02,
-                          horizontal: size.width * 0.06,
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text('10 Meter Lot', style: AppFonts.heading2),
-                            GestureDetector(
-                              onTap: () {
-                                Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (context) => SearchScreen(
-                                      onBackPressed: () {
-                                        setState(() {
-                                          _selectedIndex = 0;
-                                        });
-                                      },
-                                      initialLotSizeFilter: '10m Lot',
-                                    ),
-                                  ),
-                                );
-                              },
-                              child: Text(
-                                'See All',
-                                style: AppFonts.secondaryText,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      SizedBox(
-                        height: isPortrait
-                            ? size.height * 0.22
-                            : size.height * 0.35,
-                        child: controller.isLoading
-                            ? SingleChildScrollView(
-                                scrollDirection: Axis.horizontal,
-                                padding: EdgeInsets.symmetric(
-                                  horizontal: size.width * 0.06,
-                                ),
-                                child: Row(
-                                  children: List.generate(
-                                    isPortrait ? 3 : 5,
-                                    (index) => Padding(
-                                      padding: EdgeInsets.only(
-                                        right: size.width * 0.03,
+                                : featuredProperties.isEmpty
+                                ? Center(
+                                    child: Padding(
+                                      padding: EdgeInsets.symmetric(
+                                        horizontal: size.width * 0.12,
                                       ),
-                                      child: featureCardSkeleton(
-                                        width: size.width * 0.7,
-                                        height: isPortrait
-                                            ? size.height * 0.20
-                                            : size.height * 0.32,
+                                      child: Text(
+                                        'No featured plans right now.',
+                                        textAlign: TextAlign.center,
+                                        style: AppFonts.secondaryText,
                                       ),
-                                    ),
-                                  ),
-                                ),
-                              )
-                            : controller.properties
-                                  .where(
-                                    (p) => p.propertyType.any(
-                                      (type) =>
-                                          type.toLowerCase().contains('10') ||
-                                          type.toLowerCase().contains(
-                                            '10 meter',
-                                          ),
                                     ),
                                   )
-                                  .isEmpty
-                            ? Center(
-                                child: Text(
-                                  'No Data Found',
-                                  style: AppFonts.secondaryText,
-                                ),
-                              )
-                            : SingleChildScrollView(
-                                scrollDirection: Axis.horizontal,
-                                padding: EdgeInsets.symmetric(
-                                  horizontal: size.width * 0.06,
-                                ),
-                                child: Row(
-                                  children: controller.properties
-                                      .where(
-                                        (p) => p.propertyType.any(
-                                          (type) =>
-                                              type.toLowerCase().contains(
-                                                '10',
-                                              ) ||
-                                              type.toLowerCase().contains(
-                                                '10 meter',
+                                : SingleChildScrollView(
+                                    scrollDirection: Axis.horizontal,
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: size.width * 0.06,
+                                    ),
+                                    child: Row(
+                                      children: featuredProperties
+                                          .take(isPortrait ? 5 : 7)
+                                          .map(
+                                            (property) => Padding(
+                                              padding: EdgeInsets.only(
+                                                right: size.width * 0.05,
                                               ),
-                                        ),
-                                      )
-                                      .take(isPortrait ? 5 : 7)
-                                      .map(
-                                        (property) => Padding(
-                                          padding: EdgeInsets.only(
-                                            right: size.width * 0.03,
-                                          ),
-                                          child: GestureDetector(
-                                            onTap: () {
-                                              Navigator.push(
-                                                context,
-                                                MaterialPageRoute(
-                                                  builder: (context) =>
-                                                      PropertyDetailsScreen(
-                                                        property: property,
-                                                      ),
-                                                ),
-                                              );
-                                            },
-                                            child: featureCard(
-                                              imagePath: property.image,
-                                              title: property.title,
-                                              bedrooms: property.bedrooms,
-                                              bathrooms: property.bathrooms,
-                                              garages: property.garages,
-                                              width: size.width * 0.7,
-                                              height: isPortrait
-                                                  ? size.height * 0.20
-                                                  : size.height * 0.32,
+                                              child: PropertyListingCard(
+                                                property: property,
+                                                width: size.width * 0.72,
+                                                height: isPortrait
+                                                    ? size.height * 0.36
+                                                    : size.height * 0.44,
+                                                onTap: () {
+                                                  Navigator.push(
+                                                    context,
+                                                    MaterialPageRoute(
+                                                      builder: (context) =>
+                                                          PropertyDetailsScreen(
+                                                            property: property,
+                                                          ),
+                                                    ),
+                                                  );
+                                                },
+                                              ),
                                             ),
-                                          ),
-                                        ),
-                                      )
-                                      .toList(),
-                                ),
-                              ),
-                      ),
-                    ],
-                  ),
-                  // 12 Meter Lot Section
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Padding(
-                        padding: EdgeInsets.symmetric(
-                          vertical: isPortrait
-                              ? size.height * 0.03
-                              : size.height * 0.02,
-                          horizontal: size.width * 0.06,
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text('12 Meter Lot', style: AppFonts.heading2),
-                            GestureDetector(
-                              onTap: () {
-                                Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (context) => SearchScreen(
-                                      onBackPressed: () {
-                                        setState(() {
-                                          _selectedIndex = 0;
-                                        });
-                                      },
-                                      initialLotSizeFilter: '12m Lot',
+                                          )
+                                          .toList(),
                                     ),
                                   ),
-                                );
-                              },
-                              child: Text(
-                                'See All',
-                                style: AppFonts.secondaryText,
-                              ),
-                            ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
-                      SizedBox(
-                        height: isPortrait
-                            ? size.height * 0.22
-                            : size.height * 0.35,
-                        child: controller.isLoading
-                            ? SingleChildScrollView(
-                                scrollDirection: Axis.horizontal,
-                                padding: EdgeInsets.symmetric(
-                                  horizontal: size.width * 0.06,
-                                ),
-                                child: Row(
-                                  children: List.generate(
-                                    isPortrait ? 3 : 5,
-                                    (index) => Padding(
-                                      padding: EdgeInsets.only(
-                                        right: size.width * 0.03,
-                                      ),
-                                      child: featureCardSkeleton(
-                                        width: size.width * 0.7,
-                                        height: isPortrait
-                                            ? size.height * 0.20
-                                            : size.height * 0.32,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              )
-                            : controller.properties
-                                  .where(
-                                    (p) => p.propertyType.any(
-                                      (type) =>
-                                          type.toLowerCase().contains('12') ||
-                                          type.toLowerCase().contains(
-                                            '12 meter',
-                                          ),
-                                    ),
-                                  )
-                                  .isEmpty
-                            ? Center(
-                                child: Text(
-                                  'No Data Found',
-                                  style: AppFonts.secondaryText,
-                                ),
-                              )
-                            : SingleChildScrollView(
-                                scrollDirection: Axis.horizontal,
-                                padding: EdgeInsets.symmetric(
-                                  horizontal: size.width * 0.06,
-                                ),
-                                child: Row(
-                                  children: controller.properties
-                                      .where(
-                                        (p) => p.propertyType.any(
-                                          (type) =>
-                                              type.toLowerCase().contains(
-                                                '12',
-                                              ) ||
-                                              type.toLowerCase().contains(
-                                                '12 meter',
-                                              ),
-                                        ),
-                                      )
-                                      .take(isPortrait ? 5 : 7)
-                                      .map(
-                                        (property) => Padding(
-                                          padding: EdgeInsets.only(
-                                            right: size.width * 0.03,
-                                          ),
-                                          child: GestureDetector(
-                                            onTap: () {
-                                              Navigator.push(
-                                                context,
-                                                MaterialPageRoute(
-                                                  builder: (context) =>
-                                                      PropertyDetailsScreen(
-                                                        property: property,
-                                                      ),
-                                                ),
-                                              );
-                                            },
-                                            child: featureCard(
-                                              imagePath: property.image,
-                                              title: property.title,
-                                              bedrooms: property.bedrooms,
-                                              bathrooms: property.bathrooms,
-                                              garages: property.garages,
-                                              width: size.width * 0.7,
-                                              height: isPortrait
-                                                  ? size.height * 0.20
-                                                  : size.height * 0.32,
-                                            ),
-                                          ),
-                                        ),
-                                      )
-                                      .toList(),
-                                ),
-                              ),
+                    ),
+                  _fadeSlide(
+                    2,
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: _buildCategorySections(
+                        context: context,
+                        controller: controller,
+                        size: size,
+                        isPortrait: isPortrait,
+                        onlyCategory: _homeCategoryFilter,
                       ),
-                    ],
+                    ),
                   ),
                   // Add bottom padding to account for the floating bottom nav
                   SizedBox(
@@ -803,43 +536,325 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
-class InverseCurveClipper extends CustomClipper<Path> {
-  @override
-  Path getClip(Size size) {
-    final path = Path();
-
-    // 🔹 Curve depth as 15% of the height (adjust as needed)
-    final curveDepth = size.height * 0.2;
-
-    // 🔹 Start from top-left
-    path.moveTo(0, 0);
-
-    // 🔹 Top inverse curve (concave downward)
-    path.quadraticBezierTo(size.width / 2, curveDepth, size.width, 0);
-
-    // 🔹 Right edge down to bottom
-    path.lineTo(size.width, size.height);
-
-    // 🔹 Bottom inverse curve (concave upward)
-    path.quadraticBezierTo(
-      size.width / 2,
-      size.height - curveDepth,
-      0,
-      size.height,
-    );
-
-    // 🔹 Close the path
-    path.close();
-
-    return path;
-  }
-
-  @override
-  bool shouldReclip(covariant CustomClipper<Path> oldClipper) => false;
-}
-
 Widget lotSizeCard(String size, bool isSelected, Function(String) onSelect) =>
     _LotSizeCard(size: size, isSelected: isSelected, onSelect: onSelect);
+
+List<Widget> _buildCategorySections({
+  required BuildContext context,
+  required PropertyController controller,
+  required Size size,
+  required bool isPortrait,
+  String? onlyCategory,
+}) {
+  final categories =
+      controller.properties
+          .map((p) => p.category.trim())
+          .where((c) => c.isNotEmpty)
+          .toSet()
+          .toList()
+        ..sort();
+
+  if (categories.isEmpty) return const [];
+
+  late final Iterable<String> visibleCategories;
+  if (onlyCategory != null && onlyCategory.trim().isNotEmpty) {
+    final want = onlyCategory.trim().toLowerCase();
+    final match = categories.where((c) => c.toLowerCase() == want);
+    if (match.isEmpty) {
+      return [
+        Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: size.width * 0.06,
+            vertical: size.height * 0.04,
+          ),
+          child: Center(
+            child: Text(
+              'No plans in this category.',
+              textAlign: TextAlign.center,
+              style: AppFonts.secondaryText,
+            ),
+          ),
+        ),
+      ];
+    }
+    visibleCategories = match;
+  } else {
+    const maxSections = 4;
+    visibleCategories = categories.length > maxSections
+        ? categories.take(maxSections)
+        : categories;
+  }
+
+  return visibleCategories
+      .map(
+        (category) => _CategorySection(
+          title: category,
+          properties: controller.properties
+              .where((p) => p.category.toLowerCase() == category.toLowerCase())
+              .toList(),
+          isLoading: controller.isLoading,
+          size: size,
+          isPortrait: isPortrait,
+          onSeeAll: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (context) =>
+                    SearchScreen(initialCategoryFilter: category),
+              ),
+            );
+          },
+          onTapProperty: (property) {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (context) => PropertyDetailsScreen(property: property),
+              ),
+            );
+          },
+        ),
+      )
+      .toList();
+}
+
+class _HomeCategoryPillsRow extends StatelessWidget {
+  final List<String> labels;
+  final String? selectedCategory;
+  final ValueChanged<String> onSelect;
+
+  const _HomeCategoryPillsRow({
+    required this.labels,
+    required this.selectedCategory,
+    required this.onSelect,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          for (final label in labels)
+            Padding(
+              padding: const EdgeInsets.only(right: 10),
+              child: _AnimatedFilterPill(
+                label: label,
+                selected: label == 'All'
+                    ? selectedCategory == null
+                    : selectedCategory == label,
+                onTap: () => onSelect(label),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AnimatedFilterPill extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _AnimatedFilterPill({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOutCubic,
+      decoration: BoxDecoration(
+        color: selected ? AppColors.primaryColor : const Color(0xFFF3F3F3),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(999),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+            child: Text(
+              label,
+              style: AppFonts.bodyText.copyWith(
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+                color: selected
+                    ? AppColors.whiteColor
+                    : AppColors.textColorPrimary,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CategorySection extends StatelessWidget {
+  final String title;
+  final List<PropertyModel> properties;
+  final bool isLoading;
+  final Size size;
+  final bool isPortrait;
+  final VoidCallback onSeeAll;
+  final void Function(PropertyModel property) onTapProperty;
+
+  const _CategorySection({
+    required this.title,
+    required this.properties,
+    required this.isLoading,
+    required this.size,
+    required this.isPortrait,
+    required this.onSeeAll,
+    required this.onTapProperty,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: EdgeInsets.symmetric(
+            vertical: isPortrait ? size.height * 0.03 : size.height * 0.02,
+            horizontal: size.width * 0.06,
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(title, style: AppFonts.heading2),
+              GestureDetector(
+                onTap: onSeeAll,
+                child: Text('See All', style: AppFonts.secondaryText),
+              ),
+            ],
+          ),
+        ),
+        SizedBox(
+          height: isPortrait ? size.height * 0.38 : size.height * 0.46,
+          child: isLoading
+              ? SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  padding: EdgeInsets.symmetric(horizontal: size.width * 0.06),
+                  child: Row(
+                    children: List.generate(
+                      isPortrait ? 3 : 5,
+                      (index) => Padding(
+                        padding: EdgeInsets.only(right: size.width * 0.05),
+                        child: featureCardSkeleton(
+                          width: size.width * 0.72,
+                          height: isPortrait
+                              ? size.height * 0.36
+                              : size.height * 0.44,
+                        ),
+                      ),
+                    ),
+                  ),
+                )
+              : properties.isEmpty
+              ? Center(
+                  child: Text('No Data Found', style: AppFonts.secondaryText),
+                )
+              : SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  padding: EdgeInsets.symmetric(horizontal: size.width * 0.06),
+                  child: Row(
+                    children: properties
+                        .take(isPortrait ? 5 : 7)
+                        .map(
+                          (property) => Padding(
+                            padding: EdgeInsets.only(right: size.width * 0.05),
+                            child: PropertyListingCard(
+                              property: property,
+                              width: size.width * 0.72,
+                              height: isPortrait
+                                  ? size.height * 0.36
+                                  : size.height * 0.44,
+                              onTap: () => onTapProperty(property),
+                            ),
+                          ),
+                        )
+                        .toList(),
+                  ),
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+Future<String?> _pickFromList({
+  required BuildContext context,
+  required String title,
+  required List<String> options,
+  String? selected,
+}) async {
+  if (options.isEmpty) return null;
+
+  return showModalBottomSheet<String>(
+    context: context,
+    backgroundColor: Colors.transparent,
+    isScrollControlled: true,
+    builder: (context) {
+      return Container(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(context).size.height * 0.75,
+        ),
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      title,
+                      style: AppFonts.heading2,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Expanded(
+              child: ListView.separated(
+                itemCount: options.length,
+                separatorBuilder: (_, __) => const Divider(height: 1),
+                itemBuilder: (context, index) {
+                  final opt = options[index];
+                  final isSelected =
+                      selected != null &&
+                      opt.toLowerCase() == selected.toLowerCase();
+                  return ListTile(
+                    title: Text(opt),
+                    trailing: isSelected ? const Icon(Icons.check) : null,
+                    onTap: () => Navigator.pop(context, opt),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      );
+    },
+  );
+}
 
 class _LotSizeCard extends StatefulWidget {
   final String size;
@@ -887,14 +902,14 @@ class _LotSizeCardState extends State<_LotSizeCard> {
                   color: widget.isSelected
                       ? AppColors.primaryColor
                       : isHovered
-                      ? AppColors.primaryColor.withOpacity(0.1)
+                      ? AppColors.primaryColor.withValues(alpha: 0.08)
                       : Colors.white,
                   borderRadius: BorderRadius.circular(40),
                   border: widget.isSelected
                       ? Border.all(color: AppColors.primaryColor, width: 2)
                       : isHovered
                       ? Border.all(
-                          color: AppColors.primaryColor.withOpacity(0.3),
+                          color: AppColors.primaryColor.withValues(alpha: 0.25),
                           width: 1,
                         )
                       : null,
@@ -915,7 +930,7 @@ class _LotSizeCardState extends State<_LotSizeCard> {
                 widget.size,
                 style: AppFonts.secondaryText.copyWith(
                   color: widget.isSelected ? AppColors.primaryColor : null,
-                  fontWeight: widget.isSelected ? FontWeight.w600 : null,
+                  fontWeight: widget.isSelected ? FontWeight.w500 : null,
                 ),
               ),
             ],
@@ -926,102 +941,108 @@ class _LotSizeCardState extends State<_LotSizeCard> {
   }
 }
 
-Widget featureCard({
-  required String imagePath,
-  required String title,
-  required String bedrooms,
-  required String bathrooms,
-  required String garages,
+Widget featureCardSkeleton({
   double width = 280,
   double height = 180,
-}) => Container(
-  width: width,
-  height: height,
-  decoration: BoxDecoration(
-    color: Colors.white,
-    borderRadius: BorderRadius.circular(15),
-    boxShadow: [
-      BoxShadow(color: Colors.black12, blurRadius: 6, offset: Offset(0, 3)),
-    ],
-  ),
-  child: Stack(
-    children: [
-      ClipRRect(
-        borderRadius: BorderRadius.circular(15),
-        child: Image.network(
-          imagePath,
-          width: double.infinity,
-          height: double.infinity,
-          fit: BoxFit.cover,
-        ),
-      ),
-      Positioned(
-        left: 16,
-        right: 16,
-        bottom: 12,
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(12),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-            child: Container(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(15),
-                color: Colors.white.withOpacity(0.15),
-              ),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: TextStyle(
-                    color: AppColors.whiteColor,
-                    fontSize: 14,
-                    fontFamily: AppFonts.primaryFont
-                  )),
-                  SizedBox(height: 8),
-                  Row(
-                    children: [
-                      _iconText(Icons.bed, bedrooms),
-                      SizedBox(width: 12),
-                      _iconText(Icons.bathtub, bathrooms),
-                      SizedBox(width: 12),
-                      _iconText(Icons.garage, garages),
-                    ],
+}) => Shimmer.fromColors(
+  baseColor: Colors.grey[300]!,
+  highlightColor: Colors.grey[100]!,
+  child: Container(
+    width: width,
+    height: height,
+    decoration: propertyListingCardDecoration(),
+    child: LayoutBuilder(
+      builder: (context, outer) {
+        final H = outer.maxHeight;
+        final topH = (H * 70 / 100).floorToDouble();
+        final botH = H - topH;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              height: topH,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: Colors.grey[300],
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(kPropertyListingCardRadius),
                   ),
-                ],
+                ),
               ),
             ),
-          ),
-        ),
-      ),
-    ],
+            SizedBox(
+              height: botH,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final maxW = constraints.maxWidth;
+                    final maxH = constraints.maxHeight;
+                    return ClipRect(
+                      child: Align(
+                        alignment: Alignment.topLeft,
+                        child: SizedBox(
+                          width: maxW,
+                          height: maxH,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.topLeft,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Container(
+                                  height: 14,
+                                  width: width * 0.55,
+                                  decoration: BoxDecoration(
+                                    color: Colors.grey[300],
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Container(
+                                  height: 10,
+                                  width: width * 0.4,
+                                  decoration: BoxDecoration(
+                                    color: Colors.grey[300],
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Row(
+                                  children: [
+                                    Container(
+                                      height: 22,
+                                      width: 56,
+                                      decoration: BoxDecoration(
+                                        color: Colors.grey[300],
+                                        borderRadius: BorderRadius.circular(16),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Container(
+                                      height: 22,
+                                      width: 50,
+                                      decoration: BoxDecoration(
+                                        color: Colors.grey[300],
+                                        borderRadius: BorderRadius.circular(16),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    ),
   ),
 );
-
-Widget _iconText(IconData icon, String value) {
-  return Row(
-    children: [
-      Icon(icon, color: AppColors.textColorPrimary, size: 16),
-      SizedBox(width: 4),
-      Text(
-        value,
-        style: AppFonts.secondaryText.copyWith(
-          color: AppColors.textColorPrimary,
-        ),
-      ),
-    ],
-  );
-}
-
-Widget featureCardSkeleton({double width = 280, double height = 180}) =>
-    Shimmer.fromColors(
-      baseColor: Colors.grey[300]!,
-      highlightColor: Colors.grey[100]!,
-      child: Container(
-        width: width,
-        height: height,
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(15),
-        ),
-      ),
-    );

@@ -26,7 +26,7 @@ class _SplashScreenState extends State<SplashScreen> {
         fit: StackFit.expand,
         children: [
           Positioned(
-              child: Image.asset('assets/images/splash-img.jpg', fit: BoxFit.cover,),
+              child: Image.asset('assets/images/unsplash-2.jpg', fit: BoxFit.cover,),
           ),
           Positioned.fill(
               child: Container(
@@ -38,7 +38,12 @@ class _SplashScreenState extends State<SplashScreen> {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Image.asset('assets/images/valeti-logo.png', width: 350, height: 350,),
+                Image.asset(
+                  'assets/images/valeti-constructions-logo.png',
+                  width: 300,
+                  height: 300,
+                  fit: BoxFit.contain,
+                ),
               ],
             ),
           )

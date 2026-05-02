@@ -4,13 +4,21 @@ import 'package:provider/provider.dart';
 import 'package:valeti_app/controllers/property_controller.dart';
 import 'package:valeti_app/utils/global_bottom_nav.dart';
 import 'package:valeti_app/screens/property_details_screen.dart';
+import 'package:valeti_app/widgets/property_listing_card.dart';
 
 class SearchScreen extends StatefulWidget {
   final VoidCallback? onBackPressed;
   final String? initialLotSizeFilter;
+  final String? initialCategoryFilter;
+  final bool openFiltersOnStart;
 
-  const SearchScreen({Key? key, this.onBackPressed, this.initialLotSizeFilter})
-    : super(key: key);
+  const SearchScreen({
+    Key? key,
+    this.onBackPressed,
+    this.initialLotSizeFilter,
+    this.initialCategoryFilter,
+    this.openFiltersOnStart = false,
+  }) : super(key: key);
 
   @override
   State<SearchScreen> createState() => _SearchScreenState();
@@ -22,33 +30,11 @@ class _SearchScreenState extends State<SearchScreen> {
 
   // Filter state variables
   String? selectedLotSize;
+  String? selectedCategory;
   String? selectedBedrooms;
   String? selectedBathrooms;
-  String? selectedGarages;
-  String? selectedDepth;
 
-  // Filter options
-  final List<String> lotSizes = [
-    '8m Lot',
-    '10m Lot',
-    '12m Lot',
-    '13m Lot',
-    '14m Lot',
-    '16m Lot',
-    '18m Lot',
-    '20m Lot',
-  ];
-  final List<String> bedrooms = ['1', '2', '3', '4', '5+'];
-  final List<String> bathrooms = ['1', '1.5', '2', '2.5', '3', '3.5', '4+'];
-  final List<String> garages = ['1', '2', '3+'];
-  final List<String> depths = [
-    '14X28',
-    '14X30',
-    '16X28',
-    '16X30',
-    '18X28',
-    '18X30',
-  ];
+  String? selectedArea;
 
   @override
   void initState() {
@@ -57,23 +43,40 @@ class _SearchScreenState extends State<SearchScreen> {
     if (widget.initialLotSizeFilter != null) {
       selectedLotSize = widget.initialLotSizeFilter;
     }
+    if (widget.initialCategoryFilter != null) {
+      selectedCategory = widget.initialCategoryFilter;
+    }
     // Load properties if not already loaded
     Future.microtask(
-      () => Provider.of<PropertyController>(
-        context,
-        listen: false,
-      ).loadProperties(),
+      () => Provider.of<PropertyController>(context, listen: false)
+        ..loadFilters()
+        ..loadProperties(),
     );
+
+    if (widget.openFiltersOnStart) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _showFilterBottomSheet();
+      });
+    }
   }
 
   void _onTabTapped(int index) {
+    if (index == _selectedIndex) return;
     setState(() => _selectedIndex = index);
-    // Handle navigation to other tabs
-    if (index == 0) {
-      // Navigate back to home screen
-      Navigator.pop(context);
-    } else if (index == 2) {
-      Navigator.pushReplacementNamed(context, '/notifications');
+    final nav = Navigator.of(context);
+    switch (index) {
+      case 0:
+        nav.pushNamedAndRemoveUntil('/home', (route) => false);
+        break;
+      case 2:
+        nav.pushNamedAndRemoveUntil('/saved', (route) => false);
+        break;
+      case 3:
+        nav.pushNamedAndRemoveUntil('/notifications', (route) => false);
+        break;
+      default:
+        break;
     }
   }
 
@@ -105,10 +108,11 @@ class _SearchScreenState extends State<SearchScreen> {
                       // Back Arrow
                       IconButton(
                         onPressed: () {
-                          if (widget.onBackPressed != null) {
-                            widget.onBackPressed!();
-                          }
-                          Navigator.pop(context);
+                          widget.onBackPressed?.call();
+                          Navigator.of(context).pushNamedAndRemoveUntil(
+                            '/home',
+                            (route) => false,
+                          );
                         },
                         icon: Icon(
                           Icons.arrow_back,
@@ -234,15 +238,11 @@ class _SearchScreenState extends State<SearchScreen> {
 
       bool matchesLotSize =
           selectedLotSize == null ||
-          property.propertyType.any(
-            (type) =>
-                type.toLowerCase().contains(
-                  selectedLotSize!.toLowerCase().replaceAll('m lot', ''),
-                ) ||
-                type.toLowerCase().contains(
-                  selectedLotSize!.toLowerCase().replaceAll('m lot', ' meter'),
-                ),
-          );
+          property.propertyFor.toLowerCase() == selectedLotSize!.toLowerCase();
+
+      bool matchesCategory =
+          selectedCategory == null ||
+          property.category.toLowerCase() == selectedCategory!.toLowerCase();
 
       bool matchesBedrooms =
           selectedBedrooms == null || property.bedrooms == selectedBedrooms;
@@ -250,21 +250,27 @@ class _SearchScreenState extends State<SearchScreen> {
       bool matchesBathrooms =
           selectedBathrooms == null || property.bathrooms == selectedBathrooms;
 
-      bool matchesGarages =
-          selectedGarages == null || property.garages == selectedGarages;
-
-      bool matchesDepth =
-          selectedDepth == null || property.depth == selectedDepth;
+      bool matchesArea =
+          selectedArea == null ||
+          (property.area != null &&
+              property.area == double.tryParse(selectedArea!));
 
       return matchesSearch &&
           matchesLotSize &&
+          matchesCategory &&
           matchesBedrooms &&
           matchesBathrooms &&
-          matchesGarages &&
-          matchesDepth;
+          matchesArea;
     }).toList();
 
     if (filteredProperties.isEmpty) {
+      final hasFiltersApplied =
+          (selectedLotSize != null) ||
+          (selectedCategory != null) ||
+          (selectedBedrooms != null) ||
+          (selectedBathrooms != null) ||
+          (selectedArea != null) ||
+          _searchController.text.trim().isNotEmpty;
       return Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -278,7 +284,7 @@ class _SearchScreenState extends State<SearchScreen> {
               height: isPortrait ? size.height * 0.02 : size.height * 0.015,
             ),
             Text(
-              'No properties found',
+              'No Plans found',
               style: AppFonts.heading2.copyWith(
                 color: Colors.grey[600],
                 fontSize: isPortrait ? 18 : 16,
@@ -293,6 +299,40 @@ class _SearchScreenState extends State<SearchScreen> {
                 color: Colors.grey[500],
                 fontSize: isPortrait ? 14 : 12,
               ),
+            ),
+            SizedBox(
+              height: isPortrait ? size.height * 0.02 : size.height * 0.015,
+            ),
+            Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              alignment: WrapAlignment.center,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: _showFilterBottomSheet,
+                  icon: const Icon(Icons.tune),
+                  label: const Text('Open filters'),
+                ),
+                if (hasFiltersApplied)
+                  ElevatedButton.icon(
+                    onPressed: () {
+                      setState(() {
+                        selectedLotSize = null;
+                        selectedBedrooms = null;
+                        selectedBathrooms = null;
+                        selectedCategory = null;
+                        selectedArea = null;
+                        _searchController.clear();
+                      });
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primaryColor,
+                      foregroundColor: Colors.white,
+                    ),
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('Clear & try again'),
+                  ),
+              ],
             ),
           ],
         ),
@@ -309,40 +349,35 @@ class _SearchScreenState extends State<SearchScreen> {
         }
         return false;
       },
-      child: GridView.builder(
+      child: ListView.separated(
         padding: EdgeInsets.only(
           left: size.width * 0.06,
           right: size.width * 0.06,
           top: isPortrait ? size.height * 0.02 : size.height * 0.015,
-          bottom: isPortrait
-              ? size.height * 0.12
-              : size.height *
-                    0.08, // Add extra bottom padding to avoid bottom nav overlap
-        ),
-        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: isPortrait ? 2 : 3, // More columns in landscape
-          childAspectRatio: isPortrait
-              ? 0.75
-              : 0.85, // Adjust aspect ratio for better display
-          mainAxisSpacing: isPortrait
-              ? size.height * 0.02
-              : size.height * 0.015, // Spacing between rows
-          crossAxisSpacing: size.width * 0.04, // Spacing between columns
+          bottom: isPortrait ? size.height * 0.12 : size.height * 0.08,
         ),
         itemCount:
-            filteredProperties.length + (controller.isLoadingMore ? 2 : 0),
+            filteredProperties.length + (controller.isLoadingMore ? 1 : 0),
+        separatorBuilder: (context, index) =>
+            SizedBox(height: isPortrait ? 18 : 14),
         itemBuilder: (context, index) {
-          // Show loading indicator at the bottom
           if (index >= filteredProperties.length) {
-            return Container(
-              padding: EdgeInsets.all(size.width * 0.04),
+            return Padding(
+              padding: EdgeInsets.symmetric(vertical: size.height * 0.03),
               child: Center(
                 child: CircularProgressIndicator(color: AppColors.primaryColor),
               ),
             );
           }
           final property = filteredProperties[index];
-          return GestureDetector(
+          final cardHeight = isPortrait
+              ? size.height * 0.36
+              : size.height * 0.42;
+          final cardWidth = size.width - size.width * 0.12;
+          return PropertyListingCard(
+            property: property,
+            width: cardWidth,
+            height: cardHeight,
             onTap: () {
               Navigator.push(
                 context,
@@ -352,140 +387,9 @@ class _SearchScreenState extends State<SearchScreen> {
                 ),
               );
             },
-            child: Container(
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(15),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.1),
-                    blurRadius: 6,
-                    offset: Offset(0, 3),
-                  ),
-                ],
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Property Image
-                  Expanded(
-                    flex: 3,
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.vertical(
-                        top: Radius.circular(15),
-                      ),
-                      child: Image.network(
-                        property.image,
-                        width: double.infinity,
-                        fit: BoxFit.cover,
-                        errorBuilder: (context, error, stackTrace) {
-                          return Container(
-                            color: Colors.grey[300],
-                            child: Icon(
-                              Icons.image_not_supported,
-                              color: Colors.grey[600],
-                              size: isPortrait
-                                  ? size.width * 0.1
-                                  : size.height * 0.08,
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                  ),
-
-                  // Property Details
-                  Expanded(
-                    flex: 2,
-                    child: Padding(
-                      padding: EdgeInsets.all(size.width * 0.02),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            property.title,
-                            style: AppFonts.heading2.copyWith(
-                              fontSize: isPortrait
-                                  ? size.width * 0.035
-                                  : size.height * 0.025,
-                              fontWeight: FontWeight.w600,
-                            ),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          SizedBox(height: size.height * 0.005),
-                          Expanded(
-                            child: Text(
-                              property.excerpt,
-                              style: AppFonts.secondaryText.copyWith(
-                                fontSize: isPortrait
-                                    ? size.width * 0.028
-                                    : size.height * 0.02,
-                                color: Colors.grey[600],
-                              ),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          SizedBox(height: size.height * 0.008),
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              _iconText(
-                                Icons.bed,
-                                property.bedrooms,
-                                size,
-                                isPortrait,
-                              ),
-                              SizedBox(width: size.width * 0.015),
-                              _iconText(
-                                Icons.bathtub,
-                                property.bathrooms,
-                                size,
-                                isPortrait,
-                              ),
-                              SizedBox(width: size.width * 0.015),
-                              _iconText(
-                                Icons.garage,
-                                property.garages,
-                                size,
-                                isPortrait,
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
           );
         },
       ),
-    );
-  }
-
-  Widget _iconText(IconData icon, String value, Size size, bool isPortrait) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(
-          icon,
-          color: AppColors.textColorPrimary,
-          size: isPortrait ? size.width * 0.03 : size.height * 0.025,
-        ),
-        SizedBox(width: size.width * 0.005),
-        Text(
-          value,
-          style: AppFonts.secondaryText.copyWith(
-            color: AppColors.textColorPrimary,
-            fontSize: isPortrait ? size.width * 0.025 : size.height * 0.018,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-      ],
     );
   }
 
@@ -505,6 +409,12 @@ class _SearchScreenState extends State<SearchScreen> {
     final size = MediaQuery.of(context).size;
     final orientation = MediaQuery.of(context).orientation;
     final isPortrait = orientation == Orientation.portrait;
+    final controller = Provider.of<PropertyController>(context, listen: false);
+    final categoryOptions = controller.categoryOptions;
+    final lotSizes = controller.propertyForOptions;
+    final bedroomOptions = controller.bedroomOptions;
+    final bathroomOptions = controller.bathroomOptions;
+    final areaOptions = controller.areaOptions;
 
     return Container(
       height: isPortrait ? size.height * 0.8 : size.height * 0.9,
@@ -534,7 +444,7 @@ class _SearchScreenState extends State<SearchScreen> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  'Filter Properties',
+                  'Filter Plans',
                   style: AppFonts.heading2.copyWith(
                     fontSize: isPortrait ? 20 : 18,
                   ),
@@ -554,6 +464,29 @@ class _SearchScreenState extends State<SearchScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  // Category Filter
+                  if (categoryOptions.isNotEmpty) ...[
+                    _buildFilterSection(
+                      'Category',
+                      categoryOptions,
+                      selectedCategory,
+                      (value) {
+                        setState(() {
+                          selectedCategory = selectedCategory == value
+                              ? null
+                              : value;
+                        });
+                        setModalState?.call(() {});
+                      },
+                      size,
+                      isPortrait,
+                    ),
+                    SizedBox(
+                      height: isPortrait
+                          ? size.height * 0.03
+                          : size.height * 0.02,
+                    ),
+                  ],
                   // Lot Size Filter
                   _buildFilterSection(
                     'Lot Size',
@@ -580,7 +513,7 @@ class _SearchScreenState extends State<SearchScreen> {
                   // Bedrooms Filter
                   _buildFilterSection(
                     'Bedrooms',
-                    bedrooms,
+                    bedroomOptions,
                     selectedBedrooms,
                     (value) {
                       setState(() {
@@ -603,7 +536,7 @@ class _SearchScreenState extends State<SearchScreen> {
                   // Bathrooms Filter
                   _buildFilterSection(
                     'Bathrooms',
-                    bathrooms,
+                    bathroomOptions,
                     selectedBathrooms,
                     (value) {
                       setState(() {
@@ -623,43 +556,27 @@ class _SearchScreenState extends State<SearchScreen> {
                         : size.height * 0.02,
                   ),
 
-                  // Garages Filter
-                  _buildFilterSection(
-                    'Garages',
-                    garages,
-                    selectedGarages,
-                    (value) {
-                      setState(() {
-                        selectedGarages = selectedGarages == value
-                            ? null
-                            : value;
-                      });
-                      setModalState?.call(() {}); // Rebuild bottom sheet
-                    },
-                    size,
-                    isPortrait,
-                  ),
-
-                  SizedBox(
-                    height: isPortrait
-                        ? size.height * 0.03
-                        : size.height * 0.02,
-                  ),
-
-                  // Depth Filter
-                  _buildFilterSection(
-                    'Depth',
-                    depths,
-                    selectedDepth,
-                    (value) {
-                      setState(() {
-                        selectedDepth = selectedDepth == value ? null : value;
-                      });
-                      setModalState?.call(() {}); // Rebuild bottom sheet
-                    },
-                    size,
-                    isPortrait,
-                  ),
+                  // Area Filter
+                  if (areaOptions.isNotEmpty) ...[
+                    SizedBox(
+                      height: isPortrait
+                          ? size.height * 0.03
+                          : size.height * 0.02,
+                    ),
+                    _buildFilterSection(
+                      'Area',
+                      areaOptions,
+                      selectedArea,
+                      (value) {
+                        setState(() {
+                          selectedArea = selectedArea == value ? null : value;
+                        });
+                        setModalState?.call(() {});
+                      },
+                      size,
+                      isPortrait,
+                    ),
+                  ],
 
                   SizedBox(
                     height: isPortrait
@@ -684,8 +601,8 @@ class _SearchScreenState extends State<SearchScreen> {
                         selectedLotSize = null;
                         selectedBedrooms = null;
                         selectedBathrooms = null;
-                        selectedGarages = null;
-                        selectedDepth = null;
+                        selectedCategory = null;
+                        selectedArea = null;
                       });
                       setModalState?.call(
                         () {},
@@ -706,8 +623,9 @@ class _SearchScreenState extends State<SearchScreen> {
                     child: Text(
                       'Reset',
                       style: TextStyle(
+                        fontFamily: AppFonts.primaryFont,
                         fontSize: isPortrait ? 16 : 14,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w500,
                       ),
                     ),
                   ),
@@ -733,8 +651,9 @@ class _SearchScreenState extends State<SearchScreen> {
                     child: Text(
                       'Apply',
                       style: TextStyle(
+                        fontFamily: AppFonts.primaryFont,
                         fontSize: isPortrait ? 16 : 14,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w500,
                       ),
                     ),
                   ),
@@ -770,6 +689,7 @@ class _SearchScreenState extends State<SearchScreen> {
           runSpacing: size.height * 0.01,
           children: options.map((option) {
             bool isSelected = selectedValue == option;
+            final displayLabel = title == 'Area' ? '$option sqm' : option;
             return GestureDetector(
               onTap: () => onTap(option),
               child: Container(
@@ -782,17 +702,20 @@ class _SearchScreenState extends State<SearchScreen> {
                 decoration: BoxDecoration(
                   color: isSelected ? AppColors.primaryColor : Colors.grey[200],
                   borderRadius: BorderRadius.circular(20),
-                  border: isSelected
-                      ? Border.all(color: AppColors.primaryColor, width: 1)
-                      : null,
+                  border: Border.all(
+                    color: isSelected
+                        ? AppColors.primaryColor
+                        : Colors.transparent,
+                    width: 1,
+                  ),
                 ),
                 child: Text(
-                  option,
+                  displayLabel,
                   style: AppFonts.secondaryText.copyWith(
                     color: isSelected ? Colors.white : Colors.black,
                     fontWeight: isSelected
-                        ? FontWeight.w600
-                        : FontWeight.normal,
+                        ? FontWeight.w500
+                        : FontWeight.w400,
                     fontSize: isPortrait
                         ? size.width * 0.032
                         : size.height * 0.025,

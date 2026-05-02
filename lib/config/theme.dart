@@ -1,43 +1,49 @@
 import 'package:flutter/material.dart';
 
+/// Black & white (grayscale) palette to align with the marketing site.
 class AppColors {
-  static const Color primaryColor = Color(0xFFFFA400); // Primary color (FFA400)
-  static const Color secondaryColor = Color(0xFFF9EFDC); // Secondary color (F9EFDC)
-  static const Color backgroundColor = Color(0xFFF5F5F5); // Light Gray background
-  static const Color textColorPrimary = Color(0xFF142129); // Font Primary Color (142129)
-  static const Color textColorSecondary = Color(0xFF979082); // Font Secondary Color (979082)
-  static const Color whiteColor = Color(0xFFFFFFFF); // White Color
-  static const Color blackColor = Color(0xFF000000); // Black Color
-  static const Color overlayColor = Color(0x80000000); // Semi-transparent Black for overlays
+  /// Accents, primary actions, key icons (replaces previous orange)
+  static const Color primaryColor = Color(0xFF000000);
+  static const Color secondaryColor = Color(0xFFFFFFFF);
+  static const Color backgroundColor = Color(0xFFFFFFFF);
+  static const Color textColorPrimary = Color(0xFF000000);
+  /// Muted text / captions (grayscale only)
+  static const Color textColorSecondary = Color(0xFF666666);
+  static const Color whiteColor = Color(0xFFFFFFFF);
+  static const Color blackColor = Color(0xFF000000);
+  static const Color overlayColor = Color(0x80000000);
+  static const Color borderColor = Color(0xFFDDDDDD);
 }
 
-// Global Fonts
+// Global Fonts — family must match `pubspec.yaml` `fonts:` → `family:`
 class AppFonts {
-  static const String primaryFont = 'Manrope'; // Set Manrope as the primary font
+  static const String primaryFont = 'Concord';
 
   static TextStyle heading1 = TextStyle(
     fontFamily: primaryFont,
     fontSize: 32,
-    fontWeight: FontWeight.bold,
+    fontWeight: FontWeight.w600,
     color: AppColors.textColorPrimary, // Use font primary color
   );
 
   static TextStyle heading2 = TextStyle(
     fontFamily: primaryFont,
     fontSize: 24,
-    fontWeight: FontWeight.w600,
+    fontWeight: FontWeight.w500,
     color: AppColors.textColorPrimary, // Use font primary color
   );
 
   static TextStyle bodyText = TextStyle(
     fontFamily: primaryFont,
     fontSize: 16,
+    fontWeight: FontWeight.w400,
     color: AppColors.textColorPrimary, // Use font primary color
   );
 
   static TextStyle secondaryText = TextStyle(
     fontFamily: primaryFont,
     fontSize: 14,
+    fontWeight: FontWeight.w400,
     color: AppColors.textColorSecondary, // Use font secondary color
   );
 

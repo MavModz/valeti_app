@@ -22,9 +22,9 @@ class GlobalBottomNav extends StatelessWidget {
           filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
           child: Container(
             decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.2), // frosted glass look
+              color: Colors.white.withValues(alpha: 0.85),
               borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: Colors.white.withOpacity(0.3)),
+              border: Border.all(color: AppColors.borderColor),
             ),
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
             child: Row(
@@ -32,7 +32,8 @@ class GlobalBottomNav extends StatelessWidget {
               children: [
                 _buildNavItem(0, Icons.home_outlined, 'Home'),
                 _buildNavItem(1, Icons.search, 'Search'),
-                _buildNavItem(2, Icons.notifications_outlined, 'Notifications'),
+                _buildNavItem(2, Icons.bookmark_border, 'Saved'),
+                _buildNavItem(3, Icons.notifications_outlined, 'Notifications'),
               ],
             ),
           ),
@@ -55,11 +56,13 @@ class GlobalBottomNav extends StatelessWidget {
         ),
         decoration: BoxDecoration(
           color: isActive
-              ? AppColors.primaryColor.withOpacity(0.2)
+              ? AppColors.primaryColor.withValues(alpha: 0.1)
               : Colors.transparent,
           borderRadius: BorderRadius.circular(16),
           border: isActive
-              ? Border.all(color: AppColors.primaryColor.withOpacity(0.3))
+              ? Border.all(
+                  color: AppColors.primaryColor.withValues(alpha: 0.25),
+                )
               : null,
         ),
         child: Row(
@@ -67,7 +70,9 @@ class GlobalBottomNav extends StatelessWidget {
           children: [
             Icon(
               icon,
-              color: isActive ? AppColors.primaryColor : Colors.black54,
+              color: isActive
+                  ? AppColors.primaryColor
+                  : AppColors.textColorSecondary,
               size: 20,
             ),
             if (isActive) ...[
@@ -76,7 +81,7 @@ class GlobalBottomNav extends StatelessWidget {
                 label,
                 style: AppFonts.secondaryText.copyWith(
                   color: AppColors.primaryColor,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w500,
                   fontSize: 12,
                 ),
               ),

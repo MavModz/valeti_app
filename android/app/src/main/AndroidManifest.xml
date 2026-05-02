@@ -1,4 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Required for API calls (Dio). Debug/profile manifests also had this; release
+         only merges main — without this, release builds have no network and show empty data. -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <application
         android:label="Valeti"
         android:name="${applicationName}"
